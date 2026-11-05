@@ -97,6 +97,7 @@ Item {
                 handleNoBattery()
             }
             return
+        }
 
         updateReading(source, output)
     }

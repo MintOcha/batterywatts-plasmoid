@@ -4,3 +4,4 @@ INFO.md
 
 # don't commit built tarballs
 *.tar.gz
+*.zip
