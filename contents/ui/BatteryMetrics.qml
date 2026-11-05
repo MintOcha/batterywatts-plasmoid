@@ -15,7 +15,7 @@ Item {
     property string batteryPath: ""
 
     property real watts: NaN
-    property bool powerNowValid: false
+    property real powerNowW: NaN
     property real energyNowWh: NaN
     property real energyFullWh: NaN
     property real chargeNowAh: NaN
@@ -63,7 +63,7 @@ Item {
             }
             return
         }
-        powerNowValid = false
+
         for (var i = 0; i < pollFiles.length; i++) {
             batterySource.connectSource("cat " + batteryPath + "/" + pollFiles[i])
         }
@@ -110,11 +110,12 @@ Item {
         noBattery = true
         batteryStatus = "Desktop"
         watts = NaN
+        powerNowW = NaN
     }
 
     function resetReadings() {
         watts = NaN
-        powerNowValid = false
+        powerNowW = NaN
         energyNowWh = NaN
         energyFullWh = NaN
         chargeNowAh = NaN
@@ -126,13 +127,8 @@ Item {
     function updateReading(source, output) {
         if (source.includes("power_now")) {
             var powerRaw = parseFloat(output)
-            if (isFinite(powerRaw) && powerRaw > 0) {
-                watts = powerRaw / 1000000
-                powerNowValid = true
-            } else {
-                powerNowValid = false
-                updateFallbackWatts()
-            }
+            powerNowW = isFinite(powerRaw) ? Math.abs(powerRaw) / 1000000 : NaN
+            recalculateWatts()
             return
         }
 
@@ -158,17 +154,13 @@ Item {
 
         if (source.includes("voltage_now")) {
             voltageV = toMegaUnit(output)
-            if (!powerNowValid) {
-                updateFallbackWatts()
-            }
+            recalculateWatts()
             return
         }
 
         if (source.includes("current_now")) {
             currentA = toMegaUnit(output)
-            if (!powerNowValid) {
-                updateFallbackWatts()
-            }
+            recalculateWatts()
             return
         }
         if (source.includes("status")) {
@@ -206,17 +198,34 @@ Item {
         var raw = parseFloat(output)
         return isFinite(raw) ? raw / 1000000 : NaN
     }
-    function updateFallbackWatts() {
-        if (powerNowValid) return
-
+    function recalculateWatts() {
         var absCurrent = Math.abs(currentA)
         var absVoltage = Math.abs(voltageV)
+        var fallbackWatts = (isFinite(absCurrent) && isFinite(absVoltage) && absVoltage > 0)
+            ? (absCurrent * absVoltage)
+            : NaN
 
-        if (isFinite(absCurrent) && isFinite(absVoltage) && absCurrent > 0 && absVoltage > 0 && voltageV > 0) {
-            watts = absCurrent * absVoltage
-        } else {
-            watts = NaN
+        if (isFinite(powerNowW) && powerNowW > 0) {
+            watts = powerNowW
+            return
         }
+
+        if (isFinite(fallbackWatts) && fallbackWatts > 0) {
+            watts = fallbackWatts
+            return
+        }
+
+        if (isFinite(powerNowW) && powerNowW === 0) {
+            watts = 0
+            return
+        }
+
+        if (isFinite(fallbackWatts) && fallbackWatts === 0) {
+            watts = 0
+            return
+        }
+
+        watts = NaN
     }
 
 
