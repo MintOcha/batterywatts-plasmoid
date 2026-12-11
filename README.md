@@ -8,6 +8,7 @@ A minimal Plasma 6 plasmoid that reads your battery's **real-time power draw in 
 - **Configurable popup** — customize precision, format, and polling interval
 - **Custom format templates** — use `{watts}` in your own text patterns for each battery state
 - **Auto-discovers battery** — works with BAT0, BAT1, BAT2, etc.
+- **UPower fallback** — when sysfs is unavailable or unreadable (e.g. sandboxed environments that deny `/sys/class/power_supply`), reads charge rate and status from UPower instead; shows `NaN` only when no source reports a rate
 - **Polling interval** — update rate configurable from 1–60 seconds (default: 2s)
 - **Two precision modes** — decimal places or significant figures
 - **Refresh & Reset** — manual refresh or reset formats to defaults

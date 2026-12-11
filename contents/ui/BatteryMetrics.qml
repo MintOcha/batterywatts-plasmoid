@@ -13,6 +13,9 @@ Item {
     property bool noBattery: false
     property int probeIdx: 0
     property string batteryPath: ""
+    property bool upowerFallback: false
+    property string upowerPath: ""
+    property real upowerRateW: NaN
 
     property real watts: NaN
     property real powerNowW: NaN
@@ -52,13 +55,21 @@ Item {
         noBattery = false
         batteryEntries = []
         probeIdx = 0
+        upowerFallback = false
+        upowerPath = ""
+        upowerRateW = NaN
         resetReadings()
         batterySource.connectSource("ls /sys/class/power_supply/")
     }
 
     function refresh() {
+        if (upowerFallback) {
+            queryUpower()
+            return
+        }
+
         if (batteryPath === "") {
-            if (batteryEntries.length === 0 && !noBattery) {
+            if (batteryEntries.length === 0 || noBattery) {
                 rediscover()
             }
             return
@@ -78,7 +89,7 @@ Item {
                 probeIdx = 0
                 probeNext()
             } else {
-                handleNoBattery()
+                queryUpower()
             }
             return
         }
@@ -94,8 +105,26 @@ Item {
             if (probeIdx < batteryEntries.length) {
                 probeNext()
             } else {
-                handleNoBattery()
+                queryUpower()
             }
+            return
+        }
+
+        if (source === upowerEnumerateCommand()) {
+            handleUpowerEnumerate(output)
+            return
+        }
+
+        if (source === upowerPropertyCommand("EnergyRate")) {
+            upowerRateW = parseFloat(String(output).split(/\s+/)[1])
+            if (!isFinite(upowerRateW)) upowerRateW = NaN
+            applyUpowerReading()
+            return
+        }
+
+        if (source === upowerPropertyCommand("State")) {
+            batteryStatus = upowerStatus(parseInt(String(output).split(/\s+/)[1], 10))
+            applyUpowerReading()
             return
         }
 
@@ -108,9 +137,63 @@ Item {
 
     function handleNoBattery() {
         noBattery = true
+        upowerFallback = false
         batteryStatus = "Desktop"
         watts = NaN
         powerNowW = NaN
+    }
+
+    function upowerEnumerateCommand() {
+        return "busctl --system call org.freedesktop.UPower /org/freedesktop/UPower org.freedesktop.UPower EnumerateDevices"
+    }
+
+    function upowerPropertyCommand(propertyName) {
+        return "busctl --system get-property org.freedesktop.UPower " + upowerPath + " org.freedesktop.UPower.Device " + propertyName
+    }
+
+    function queryUpower() {
+        batterySource.connectSource(upowerEnumerateCommand())
+    }
+
+    function handleUpowerEnumerate(output) {
+        var quotedPaths = output.match(/"([^"]+)"/g) || []
+        var foundPath = ""
+        for (var i = 0; i < quotedPaths.length; i++) {
+            var candidate = quotedPaths[i].slice(1, -1)
+            if (candidate.indexOf("battery") !== -1) {
+                foundPath = candidate
+                break
+            }
+        }
+
+        if (foundPath === "") {
+            handleNoBattery()
+            return
+        }
+
+        upowerPath = foundPath
+        upowerFallback = true
+        noBattery = false
+        batteryPath = foundPath
+        batterySource.connectSource(upowerPropertyCommand("EnergyRate"))
+        batterySource.connectSource(upowerPropertyCommand("State"))
+    }
+
+    function upowerStatus(state) {
+        if (state === 1 || state === 5) return "Charging"
+        if (state === 2) return "Discharging"
+        if (state === 4) return "Full"
+        return "Unknown"
+    }
+
+    function applyUpowerReading() {
+        if (isFinite(upowerRateW) && upowerRateW > 0) {
+            watts = upowerRateW
+        } else if (batteryStatus === "Full" && isFinite(upowerRateW) && upowerRateW === 0) {
+            watts = 0
+        } else {
+            watts = NaN
+        }
     }
 
     function resetReadings() {
